@@ -61,7 +61,8 @@ class TestDailyPaperPush(unittest.TestCase):
         with patch.dict(os.environ, {
             "EMAIL_SENDER": "sender@example.com",
             "EMAIL_PASSWORD": "pass",
-            "EMAIL_RECEIVER": "receiver@example.com"
+            "EMAIL_RECEIVER": "receiver@example.com",
+            "SMTP_PORT": "587"
         }):
             main.send_email("Test Content")
             mock_smtp.assert_called()
@@ -77,6 +78,19 @@ class TestDailyPaperPush(unittest.TestCase):
         }):
             main.send_email("Test Content")
             mock_smtp_ssl.assert_called()
+
+    @patch('main.smtplib.SMTP_SSL')
+    def test_send_email_empty_port(self, mock_smtp_ssl):
+        # Mock SMTP SSL with empty PORT env var
+        with patch.dict(os.environ, {
+            "EMAIL_SENDER": "sender@example.com",
+            "EMAIL_PASSWORD": "pass",
+            "EMAIL_RECEIVER": "receiver@example.com",
+            "SMTP_PORT": ""
+        }):
+            main.send_email("Test Content")
+            # Should default to 465 and use SSL
+            mock_smtp_ssl.assert_called_with('smtp.163.com', 465)
 
     @patch('main.save_cache')
     @patch('main.load_cache')

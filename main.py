@@ -1,5 +1,6 @@
 import os
 import datetime
+import time
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -9,7 +10,7 @@ from openai import OpenAI
 import json
 
 # Configuration
-KEYWORDS = ["AI Infra", "Computer Networks", "Virtualization", "Training", "Inference", "RDMA"]
+KEYWORDS = ["AI Infra", "Computer Networks", "Virtualization", "Training", "Inference"]
 MAX_RESULTS = 10  # Fetch a few more to filter
 DAYS_BACK = 1
 CACHE_FILE = "processed_papers.json"
@@ -39,23 +40,47 @@ def fetch_papers():
     start_date = end_date - datetime.timedelta(days=DAYS_BACK)
 
     for keyword in KEYWORDS:
+        print(f"Searching for: {keyword}")
         search = arxiv.Search(
             query=keyword,
             max_results=MAX_RESULTS,
             sort_by=arxiv.SortCriterion.SubmittedDate
         )
         
-        for result in client.results(search):
-            # Filter by date (approximate, as arXiv updates can be delayed)
-            if result.published >= start_date:
-                 papers.append({
-                    "title": result.title,
-                    "authors": [a.name for a in result.authors],
-                    "summary": result.summary,
-                    "published": result.published,
-                    "pdf_url": result.pdf_url,
-                    "entry_id": result.entry_id
-                })
+        max_retries = 3
+        base_delay = 5
+        
+        for attempt in range(max_retries):
+            try:
+                # Convert generator to list to trigger the API call immediately
+                results = list(client.results(search))
+                
+                for result in results:
+                    # Filter by date (approximate, as arXiv updates can be delayed)
+                    if result.published >= start_date:
+                         papers.append({
+                            "title": result.title,
+                            "authors": [a.name for a in result.authors],
+                            "summary": result.summary,
+                            "published": result.published,
+                            "pdf_url": result.pdf_url,
+                            "entry_id": result.entry_id
+                        })
+                # If successful, break the retry loop
+                break
+            except Exception as e:
+                if "429" in str(e) or "503" in str(e):
+                    wait_time = base_delay * (2 ** attempt)
+                    print(f"Rate limit hit for {keyword}. Retrying in {wait_time}s... (Attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait_time)
+                else:
+                    print(f"Error fetching papers for {keyword}: {e}")
+                    break
+        else:
+            print(f"Failed to fetch papers for {keyword} after {max_retries} attempts.")
+        
+        # Sleep between keywords to be polite
+        time.sleep(5)
     
     # Deduplicate based on entry_id
     unique_papers = {p['entry_id']: p for p in papers}.values()
@@ -111,7 +136,12 @@ def send_email(content):
     sender_password = os.environ.get("EMAIL_PASSWORD")
     receiver_email = os.environ.get("EMAIL_RECEIVER")
     smtp_server = os.environ.get("SMTP_SERVER", "smtp.163.com")
-    smtp_port = int(os.environ.get("SMTP_PORT", 465))
+    
+    smtp_port_str = os.environ.get("SMTP_PORT")
+    if smtp_port_str and smtp_port_str.strip():
+        smtp_port = int(smtp_port_str)
+    else:
+        smtp_port = 465
 
     if not all([sender_email, sender_password, receiver_email]):
         print("Error: Email credentials not fully configured.")
