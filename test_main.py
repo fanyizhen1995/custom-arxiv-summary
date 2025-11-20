@@ -36,24 +36,32 @@ class TestDailyPaperPush(unittest.TestCase):
         self.assertEqual(len(papers), 1)
         self.assertEqual(papers[0]['title'], "Test Paper")
 
+    @patch('main.download_and_parse_pdf')
     @patch('main.OpenAI')
-    def test_summarize_paper(self, mock_openai):
-        # Mock LLM response
-        mock_client_instance = mock_openai.return_value
-        mock_response = MagicMock()
-        mock_response.choices[0].message.content = "Summary content"
-        mock_client_instance.chat.completions.create.return_value = mock_response
+    def test_summarize_paper(self, mock_openai, mock_download_pdf):
+        # Mock download_and_parse_pdf to return some text
+        mock_download_pdf.return_value = "Full paper text content..."
         
+        # Mock OpenAI response
+        mock_client = MagicMock()
+        mock_openai.return_value = mock_client
+        mock_response = MagicMock()
+        mock_response.choices[0].message.content = "<html>Summary</html>"
+        mock_client.chat.completions.create.return_value = mock_response
+
         with patch.dict(os.environ, {"LLM_API_KEY": "fake_key"}):
             paper = {
-                'title': "Test Paper",
-                'authors': ["Author 1"],
-                'summary': "Abstract",
-                'published': datetime.datetime.now(),
-                'pdf_url': "url"
+                "title": "Test Paper",
+                "authors": ["Author A"],
+                "summary": "Abstract",
+                "published": datetime.datetime.now(),
+                "pdf_url": "http://example.com/test.pdf",
+                "entry_id": "123"
             }
+            
             summary = main.summarize_paper(paper)
-            self.assertEqual(summary, "Summary content")
+            self.assertIn("<html>Summary</html>", summary)
+            mock_download_pdf.assert_called_with("http://example.com/test.pdf")
 
     @patch('main.smtplib.SMTP')
     def test_send_email(self, mock_smtp):

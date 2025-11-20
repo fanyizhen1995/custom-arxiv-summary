@@ -8,6 +8,9 @@ import arxiv
 from openai import OpenAI
 
 import json
+import requests
+import io
+from pypdf import PdfReader
 
 # Configuration
 KEYWORDS = ["AI Infra", "Computer Networks", "Virtualization", "Training", "Inference"]
@@ -86,6 +89,36 @@ def fetch_papers():
     unique_papers = {p['entry_id']: p for p in papers}.values()
     return list(unique_papers)
 
+def download_and_parse_pdf(pdf_url):
+    """Downloads and extracts text from a PDF URL."""
+    try:
+        # arXiv PDF links often redirect, so we use requests to follow them
+        # Also, replace 'http' with 'https' just in case
+        if pdf_url.startswith("http://"):
+            pdf_url = pdf_url.replace("http://", "https://")
+            
+        # Append .pdf if missing (arXiv API sometimes gives abstract link as pdf_url, though usually it's correct)
+        # Actually, arXiv API result.pdf_url usually points to the PDF.
+        
+        print(f"Downloading PDF: {pdf_url}")
+        response = requests.get(pdf_url, timeout=30)
+        response.raise_for_status()
+        
+        with io.BytesIO(response.content) as f:
+            reader = PdfReader(f)
+            text = ""
+            # Read first 10 pages to avoid too much token usage, usually enough for intro + conclusion + key facts
+            # Or maybe read all? DeepSeek has large context. Let's try reading up to 20 pages.
+            max_pages = 20
+            for i, page in enumerate(reader.pages):
+                if i >= max_pages:
+                    break
+                text += page.extract_text() + "\n"
+        return text
+    except Exception as e:
+        print(f"Error downloading/parsing PDF {pdf_url}: {e}")
+        return None
+
 def summarize_paper(paper):
     """Summarizes a paper using an LLM."""
     api_key = os.environ.get("LLM_API_KEY")
@@ -96,31 +129,50 @@ def summarize_paper(paper):
         return None
 
     client = OpenAI(api_key=api_key, base_url=base_url)
+    
+    # Try to get full text
+    full_text = download_and_parse_pdf(paper['pdf_url'])
+    
+    if full_text:
+        content_to_summarize = f"Full Paper Text (First 20 pages):\n{full_text}"
+    else:
+        print(f"Using abstract only for {paper['title']}")
+        content_to_summarize = f"Abstract: {paper['summary']}"
 
     prompt = f"""
     Please summarize the following academic paper.
     
     Title: {paper['title']}
     Authors: {', '.join(paper['authors'])}
-    Abstract: {paper['summary']}
+    {content_to_summarize}
     
-    Output the summary in the following format (in Markdown):
+    Output the summary in the following HTML format. Do not use Markdown. Use simple, clean HTML tags.
     
-    ### {paper['title']}
-    - **Authors**: {', '.join(paper['authors'])}
-    - **Published**: {paper['published'].strftime('%Y-%m-%d')}
-    - **Link**: [PDF]({paper['pdf_url']})
-    - **Abstract (CN)**: <Translate the abstract to Chinese>
-    - **Abstract (EN)**: <Original Abstract>
-    - **Core Contribution**: <What did the paper do and what problem did it solve?>
-    - **Key Facts/Citations**: <Important facts or cases cited in the paper>
+    <div style="margin-bottom: 30px; border-bottom: 1px solid #ccc; padding-bottom: 20px;">
+        <h2 style="color: #2c3e50;">{paper['title']}</h2>
+        <p><strong>Authors:</strong> {', '.join(paper['authors'])}</p>
+        <p><strong>Published:</strong> {paper['published'].strftime('%Y-%m-%d')}</p>
+        <p><strong>Link:</strong> <a href="{paper['pdf_url']}">PDF</a></p>
+        
+        <h3 style="color: #34495e;">Abstract (CN)</h3>
+        <p><Translate the abstract to Chinese></p>
+        
+        <h3 style="color: #34495e;">Abstract (EN)</h3>
+        <p><Original Abstract></p>
+        
+        <h3 style="color: #34495e;">Core Contribution</h3>
+        <p><What did the paper do and what problem did it solve?></p>
+        
+        <h3 style="color: #34495e;">Key Facts/Citations (CN)</h3>
+        <p><Important facts or cases cited in the paper, translated to Chinese. Based on the full paper content if available.></p>
+    </div>
     """
     
     try:
         response = client.chat.completions.create(
             model="deepseek-chat",
             messages=[
-                {"role": "system", "content": "You are a helpful research assistant."},
+                {"role": "system", "content": "You are a helpful research assistant. You output valid HTML."},
                 {"role": "user", "content": prompt}
             ],
             stream=False
@@ -156,9 +208,8 @@ def send_email(content):
     msg['To'] = receiver_email
     msg['Subject'] = f"Daily Paper Summary - {datetime.date.today()}"
 
-    msg.attach(MIMEText(content, 'markdown')) # Note: Email clients might not render MD well, but for now text/plain or simple html is ok. Let's use plain text for simplicity or convert to HTML if needed. 
-    # Actually, let's stick to plain text/markdown for the body for now.
-    msg.attach(MIMEText(content, 'plain'))
+    # Attach HTML content
+    msg.attach(MIMEText(content, 'html'))
 
     try:
         if smtp_port == 465:
@@ -194,15 +245,17 @@ def main():
         print("No new papers to summarize.")
         return
 
-    full_summary = f"# Daily Paper Summary ({datetime.date.today()})\n\n"
+    full_summary = f"<html><body><h1>Daily Paper Summary ({datetime.date.today()})</h1>"
     successful_ids = []
 
     for paper in new_papers:
         print(f"Summarizing: {paper['title']}")
         summary = summarize_paper(paper)
         if summary:
-            full_summary += summary + "\n\n---\n\n"
+            full_summary += summary
             successful_ids.append(paper['entry_id'])
+    
+    full_summary += "</body></html>"
     
     if successful_ids:
         print("Sending email...")

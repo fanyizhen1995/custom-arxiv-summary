@@ -2,3 +2,4 @@ arxiv
 arxiv
 openai
 requests
+pypdf

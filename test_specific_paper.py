@@ -35,7 +35,8 @@ def test_specific_paper():
         print(summary)
         
         print("\nSending email...")
-        full_summary = f"# Test Paper Summary ({datetime.date.today()})\n\n{summary}"
+        print("\nSending email...")
+        full_summary = f"<html><body><h1>Test Paper Summary ({datetime.date.today()})</h1>{summary}</body></html>"
         if main.send_email(full_summary):
             print("Test email sent successfully.")
         else:
