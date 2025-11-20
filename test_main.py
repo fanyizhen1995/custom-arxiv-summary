@@ -92,6 +92,19 @@ class TestDailyPaperPush(unittest.TestCase):
             # Should default to 465 and use SSL
             mock_smtp_ssl.assert_called_with('smtp.163.com', 465)
 
+    @patch('main.smtplib.SMTP_SSL')
+    def test_send_email_empty_server(self, mock_smtp_ssl):
+        # Mock SMTP SSL with empty SERVER env var
+        with patch.dict(os.environ, {
+            "EMAIL_SENDER": "sender@example.com",
+            "EMAIL_PASSWORD": "pass",
+            "EMAIL_RECEIVER": "receiver@example.com",
+            "SMTP_SERVER": ""
+        }):
+            main.send_email("Test Content")
+            # Should default to smtp.163.com
+            mock_smtp_ssl.assert_called_with('smtp.163.com', 465)
+
     @patch('main.save_cache')
     @patch('main.load_cache')
     @patch('main.send_email')

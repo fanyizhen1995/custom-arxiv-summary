@@ -135,7 +135,11 @@ def send_email(content):
     sender_email = os.environ.get("EMAIL_SENDER")
     sender_password = os.environ.get("EMAIL_PASSWORD")
     receiver_email = os.environ.get("EMAIL_RECEIVER")
-    smtp_server = os.environ.get("SMTP_SERVER", "smtp.163.com")
+    smtp_server_str = os.environ.get("SMTP_SERVER")
+    if smtp_server_str and smtp_server_str.strip():
+        smtp_server = smtp_server_str
+    else:
+        smtp_server = "smtp.163.com"
     
     smtp_port_str = os.environ.get("SMTP_PORT")
     if smtp_port_str and smtp_port_str.strip():
