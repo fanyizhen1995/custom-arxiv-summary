@@ -2,7 +2,7 @@ name: Daily Paper Push
 
 on:
   schedule:
-    - cron: '0 0 * * *' # Runs at 00:00 UTC every day (8:00 AM Beijing Time)
+    - cron: "0 0 * * *" # Runs at 00:00 UTC every day (8:00 AM Beijing Time)
   workflow_dispatch: # Allows manual trigger
 
 jobs:
